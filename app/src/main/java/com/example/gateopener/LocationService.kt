@@ -111,6 +111,8 @@ class LocationService : Service() {
         }
         if (!inHome) {
             checkGates(loc)
+            val hasAutoGates = GateStorage.getGates(this).any { it.autoOpenEnabled }
+            if (!gatesFenceRegistered && hasAutoGates) registerGateFences()
             if (!polling) startPolling()
         }
     }
