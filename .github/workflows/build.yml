@@ -1,0 +1,66 @@
+name: Build Android APK
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.5'
+      - name: Build APK
+        run: |
+          SETTINGS_FILE=$(find . -name "settings.gradle.kts" | head -n 1)
+          cd "$(dirname "$SETTINGS_FILE")"
+          M1="https"; M2="maven-central"; M3="storage-download"; M4="googleapis"; M5="com/maven2/"
+          sed -i "s|mavenCentral()|maven { url = uri(\"${M1}://${M2}.${M3}.${M4}.${M5}\") }; mavenCentral()|g" settings.gradle.kts
+          python3 -c '
+          ns = "http" + "://" + "schemas." + "android." + "com" + "/apk" + "/res" + "/android"
+          xml = f"""<?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="{ns}">
+              <uses-permission android:name="android.permission.CALL_PHONE" />
+              <uses-permission android:name="android.permission.WAKE_LOCK" />
+              <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+              <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+              <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+              <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+              <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
+              <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+              <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
+              <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+              <application android:allowBackup="true" android:label="Шлагбаум" android:supportsRtl="true" android:theme="@android:style/Theme.Material.Light.NoActionBar">
+                  <activity android:name=".MainActivity" android:exported="true">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+                  <service android:name=".LocationService" android:exported="false" android:foregroundServiceType="location" />
+              </application>
+          </manifest>"""
+          open("app/src/main/AndroidManifest.xml", "w").write("\n".join(l.strip() for l in xml.splitlines()))
+          '
+          gradle assembleDebug
+          cp "$(find . -name "app-debug.apk" | head -n 1)" "$GITHUB_WORKSPACE/GateOpener.apk"
+      - name: Upload Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: GateOpener-APK
+          path: GateOpener.apk
+      - name: Publish Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          name: "GateOpener APK #${{ github.run_number }}"
+          files: GateOpener.apk
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
