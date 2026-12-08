@@ -45,6 +45,7 @@ jobs:
                       </intent-filter>
                   </activity>
                   <service android:name=".LocationService" android:exported="false" android:foregroundServiceType="location" />
+                  <receiver android:name=".GeofenceTransitionsReceiver" android:exported="false" />
               </application>
           </manifest>"""
           open("app/src/main/AndroidManifest.xml", "w").write("\n".join(l.strip() for l in xml.splitlines()))
