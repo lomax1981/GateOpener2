@@ -29,5 +29,9 @@
             android:name=".LocationService"
             android:exported="false"
             android:foregroundServiceType="location" />
+
+        <receiver
+            android:name=".GeofenceTransitionsReceiver"
+            android:exported="false" />
     </application>
 </manifest>
