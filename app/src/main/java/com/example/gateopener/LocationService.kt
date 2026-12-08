@@ -2,6 +2,7 @@ package com.example.gateopener
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -205,7 +206,7 @@ class LocationService : Service() {
             .setTransitionTypes(Geofence.GEOFENCE_TRANSITION_ENTER or Geofence.GEOFENCE_TRANSITION_EXIT)
             .build()
         val req = GeofencingRequest.Builder()
-            .setInitialTrigger(GeofenceRequest.INITIAL_TRIGGER_ENTER)
+            .setInitialTrigger(GeofencingRequest.INITIAL_TRIGGER_ENTER)
             .addGeofence(fence)
             .build()
         geofencingClient.addGeofences(req, geofencePi())
@@ -218,7 +219,7 @@ class LocationService : Service() {
         val gates = GateStorage.getGates(this).filter { it.autoOpenEnabled }
         if (gates.isEmpty()) return
         val req = GeofencingRequest.Builder()
-            .setInitialTrigger(GeofenceRequest.INITIAL_TRIGGER_ENTER)
+            .setInitialTrigger(GeofencingRequest.INITIAL_TRIGGER_ENTER)
         for (g in gates) {
             req.addGeofence(
                 Geofence.Builder()
@@ -229,7 +230,8 @@ class LocationService : Service() {
                     .build()
             )
         }
-        geofencingClient.addGeofences(req, geofencePi())
+        val request = req.build()
+        geofencingClient.addGeofences(request, geofencePi())
             .addOnSuccessListener { gatesFenceRegistered = true }
             .addOnFailureListener { gatesFenceRegistered = true }
     }
@@ -243,6 +245,7 @@ class LocationService : Service() {
     }
 
     private fun startPolling() {
+        if (polling) return
         polling = true
         handler.postDelayed(pollRunnable, 120000L)
     }
@@ -267,7 +270,7 @@ class LocationService : Service() {
     override fun onDestroy() {
         stopPolling()
         cancelPendingCalls()
-        geofencingClient.removeGeofences()
+        geofencingClient.removeGeofences(listOf("home") + GateStorage.getGates(this).map { it.id })
         super.onDestroy()
     }
 
