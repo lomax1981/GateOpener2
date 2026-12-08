@@ -7,6 +7,7 @@ import android.location.Location
 import android.net.Uri
 import android.os.*
 import android.provider.Settings
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -30,6 +31,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.google.android.gms.location.*
+import java.util.Locale
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(b: Bundle?) {
@@ -49,9 +51,18 @@ fun GateApp() {
     val ctx = LocalContext.current
     var gates by remember { mutableStateOf(GateStorage.getGates(ctx)) }
     var auto by remember { mutableStateOf(GateStorage.isServiceActive(ctx)) }
+    var home by remember { mutableStateOf(GateStorage.getHome(ctx)) }
     var showAdd by remember { mutableStateOf(false) }
     var editGate by remember { mutableStateOf<Gate?>(null) }
     var curLoc by remember { mutableStateOf<Location?>(null) }
+
+    // Restart the service when settings change (geofences are built at service start)
+    fun restartService() {
+        if (!auto) return
+        val i = Intent(ctx, LocationService::class.java)
+        ctx.stopService(i)
+        if (Build.VERSION.SDK_INT >= 26) ctx.startForegroundService(i) else ctx.startService(i)
+    }
 
     fun checkOk(): Boolean {
         val c1 = ContextCompat.checkSelfPermission(ctx, Manifest.permission.CALL_PHONE) == 0
@@ -106,6 +117,32 @@ fun GateApp() {
                 }
             }
             Spacer(Modifier.height(10.dp))
+            // Home zone: while inside, GPS is turned off (energy saving)
+            ElevatedCard(Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp)) {
+                Column(Modifier.padding(14.dp)) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Домашняя зона", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                            Text(if (home == null) "Не задана — ночной режим отключён" else "Активна — дома GPS полностью выключен", style = MaterialTheme.typography.bodySmall)
+                        }
+                        FilledTonalButton(onClick = {
+                            val l = curLoc
+                            if (l != null) {
+                                GateStorage.saveHome(ctx, HomePoint(l.latitude, l.longitude, 40f))
+                                home = GateStorage.getHome(ctx)
+                                restartService()
+                            } else Toast.makeText(ctx, "Нет координат — дайте разрешения и включите GPS", Toast.LENGTH_SHORT).show()
+                        }) { Icon(Icons.Rounded.MyLocation, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(if (home == null) "Задать" else "Обновить") }
+                        if (home != null) {
+                            IconButton(onClick = { GateStorage.clearHome(ctx); home = null; restartService() }) { Icon(Icons.Rounded.DeleteOutline, null, tint = MaterialTheme.colorScheme.error) }
+                        }
+                    }
+                    home?.let { h ->
+                        Text(String.format(Locale, "%.5f, %.5f • радиус %d м", h.lat, h.lon, h.radiusMeters.toInt()), style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
+            Spacer(Modifier.height(10.dp))
             LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(bottom = 80.dp)) {
                 items(gates, key = { it.id }) { g ->
                     val dist = curLoc?.distanceTo(Location("").apply { latitude = g.lat; longitude = g.lon })?.toInt()
@@ -114,11 +151,11 @@ fun GateApp() {
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) { Text(g.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold); Text("${g.phone} • ${if (dist != null) "$dist м" else "GPS..."}", color = MaterialTheme.colorScheme.primary) }
                                 IconButton(onClick = { editGate = g }) { Icon(Icons.Rounded.Edit, null) }
-                                IconButton(onClick = { gates = gates.filterNot { it.id == g.id }; GateStorage.saveGates(ctx, gates) }) { Icon(Icons.Rounded.DeleteOutline, null, tint = MaterialTheme.colorScheme.error) }
+                                IconButton(onClick = { gates = gates.filterNot { it.id == g.id }; GateStorage.saveGates(ctx, gates); restartService() }) { Icon(Icons.Rounded.DeleteOutline, null, tint = MaterialTheme.colorScheme.error) }
                             }
                             Text("Зона: ${g.radiusMeters.toInt()} м • Задержка: ${g.delaySeconds} с", style = MaterialTheme.typography.bodySmall)
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                                Row(verticalAlignment = Alignment.CenterVertically) { Switch(checked = g.autoOpenEnabled, onCheckedChange = { en -> gates = gates.map { if (it.id == g.id) it.copy(autoOpenEnabled = en) else it }; GateStorage.saveGates(ctx, gates) }); Spacer(Modifier.width(6.dp)); Text("Авто") }
+                                Row(verticalAlignment = Alignment.CenterVertically) { Switch(checked = g.autoOpenEnabled, onCheckedChange = { en -> gates = gates.map { if (it.id == g.id) it.copy(autoOpenEnabled = en) else it }; GateStorage.saveGates(ctx, gates); restartService() }); Spacer(Modifier.width(6.dp)); Text("Авто") }
                                 FilledTonalButton(onClick = { CallHelper.makeCall(ctx, g.phone) }) { Icon(Icons.Rounded.Call, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Открыть") }
                             }
                         }
@@ -127,6 +164,6 @@ fun GateApp() {
             }
         }
     }
-    if (showAdd) AddDialog(curLoc, null, { showAdd = false }) { ng -> gates = gates + ng; GateStorage.saveGates(ctx, gates); showAdd = false }
-    editGate?.let { eg -> AddDialog(curLoc, eg, { editGate = null }) { ug -> gates = gates.map { if (it.id == ug.id) ug else it }; GateStorage.saveGates(ctx, gates); editGate = null } }
+    if (showAdd) AddDialog(curLoc, null, { showAdd = false }) { ng -> gates = gates + ng; GateStorage.saveGates(ctx, gates); showAdd = false; restartService() }
+    editGate?.let { eg -> AddDialog(curLoc, eg, { editGate = null }) { ug -> gates = gates.map { if (it.id == ug.id) ug else it }; GateStorage.saveGates(ctx, gates); editGate = null; restartService() } }
 }
