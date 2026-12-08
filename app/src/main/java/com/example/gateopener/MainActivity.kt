@@ -138,7 +138,7 @@ fun GateApp() {
                         }
                     }
                     home?.let { h ->
-                        Text(String.format(Locale, "%.5f, %.5f • радиус %d м", h.lat, h.lon, h.radiusMeters.toInt()), style = MaterialTheme.typography.bodySmall)
+                        Text(String.format(Locale.getDefault(), "%.5f, %.5f • радиус %d м", h.lat, h.lon, h.radiusMeters.toInt()), style = MaterialTheme.typography.bodySmall)
                     }
                 }
             }
