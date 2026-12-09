@@ -20,8 +20,8 @@ jobs:
       - name: Cache debug keystore (stable APK signature across builds)
         uses: actions/cache@v4
         with:
-          path: ~/.android/debug.keystore
-          key: gateopener-debug-keystore-v1
+          path: /home/runner/.android/debug.keystore
+          key: gateopener-debug-keystore-v2
           restore-keys: |
             gateopener-debug-keystore-
       - name: Build APK
@@ -59,6 +59,12 @@ jobs:
           '
           gradle assembleDebug
           cp "$(find . -name "app-debug.apk" | head -n 1)" "$GITHUB_WORKSPACE/GateOpener.apk"
+      - name: Diagnostic (debug keystore location)
+        if: always()
+        run: |
+          echo "HOME=$HOME"
+          ls -la "$HOME/.android/" 2>/dev/null || echo "no ~/.android dir"
+          find "$HOME" -maxdepth 4 -name "*.keystore" 2>/dev/null || true
       - name: Upload Artifact
         uses: actions/upload-artifact@v4
         with:
