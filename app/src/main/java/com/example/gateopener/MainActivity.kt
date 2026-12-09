@@ -182,5 +182,5 @@ fun GateApp() {
     }
     if (showAdd) AddDialog(curLoc, null, { showAdd = false }) { ng -> gates = gates + ng; GateStorage.saveGates(ctx, gates); showAdd = false; restartService() }
     editGate?.let { eg -> AddDialog(curLoc, eg, { editGate = null }) { ug -> gates = gates.map { if (it.id == ug.id) ug else it }; GateStorage.saveGates(ctx, gates); editGate = null; restartService() } }
-    if (editHome && home != null) { HomeEditDialog(home, { editHome = false }) { h -> GateStorage.saveHome(ctx, h); home = GateStorage.getHome(ctx); editHome = false; restartService() } }
+    if (editHome) home?.let { hp -> HomeEditDialog(hp, { editHome = false }) { h -> GateStorage.saveHome(ctx, h); home = GateStorage.getHome(ctx); editHome = false; restartService() } }
 }
