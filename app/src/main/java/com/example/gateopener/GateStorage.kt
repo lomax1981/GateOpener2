@@ -54,5 +54,12 @@ object GateStorage {
         c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(HOME_KEY, gson.toJson(h)).apply()
 
     fun clearHome(c: Context) =
-        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove(HOME_KEY).apply()
+        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove(HOME_KEY).putBoolean("home_state", false).apply()
+
+    /** Persisted "currently at home" flag — survives MIUI process restarts. */
+    fun getHomeState(c: Context): Boolean =
+        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("home_state", false)
+
+    fun setHomeState(c: Context, v: Boolean) =
+        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("home_state", v).apply()
 }
