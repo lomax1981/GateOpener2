@@ -93,11 +93,27 @@ fun GateApp() {
         val obs = LifecycleEventObserver { _, e -> if (e == Lifecycle.Event.ON_RESUME) allOk = checkOk() }
         owner.lifecycle.addObserver(obs); onDispose { owner.lifecycle.removeObserver(obs) }
     }
-    DisposableEffect(Unit) {
+    // GPS is requested ONLY while the app is on screen and stopped the moment it
+    // goes to the background. Previously this stream kept running after the user
+    // left the app (the activity stays alive in memory on MIUI/HyperOS), holding
+    // the GPS chip on continuously — the main source of battery drain.
+    DisposableEffect(owner) {
+        if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_FINE_LOCATION) != 0)
+            return@DisposableEffect onDispose { }
         val cl = LocationServices.getFusedLocationProviderClient(ctx)
+        val req = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 2000L).build()
         val cb = object : LocationCallback() { override fun onLocationResult(r: LocationResult) { curLoc = r.lastLocation } }
-        if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_FINE_LOCATION) == 0) cl.requestLocationUpdates(LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 2000L).build(), cb, Looper.getMainLooper())
-        onDispose { cl.removeLocationUpdates(cb) }
+        fun startUpdates() = cl.requestLocationUpdates(req, cb, Looper.getMainLooper())
+        val obs = LifecycleEventObserver { _, e ->
+            when (e) {
+                Lifecycle.Event.ON_RESUME -> startUpdates()
+                Lifecycle.Event.ON_PAUSE -> cl.removeLocationUpdates(cb)
+                else -> {}
+            }
+        }
+        owner.lifecycle.addObserver(obs)
+        if (owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) startUpdates()
+        onDispose { owner.lifecycle.removeObserver(obs); cl.removeLocationUpdates(cb) }
     }
 
     Scaffold(
