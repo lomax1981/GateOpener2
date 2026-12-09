@@ -54,6 +54,7 @@ fun GateApp() {
     var home by remember { mutableStateOf(GateStorage.getHome(ctx)) }
     var showAdd by remember { mutableStateOf(false) }
     var editGate by remember { mutableStateOf<Gate?>(null) }
+    var editHome by remember { mutableStateOf(false) }
     var curLoc by remember { mutableStateOf<Location?>(null) }
 
     // Restart the service when settings change (geofences are built at service start)
@@ -148,6 +149,7 @@ fun GateApp() {
                             } else Toast.makeText(ctx, "Нет координат — дайте разрешения и включите GPS", Toast.LENGTH_SHORT).show()
                         }) { Icon(Icons.Rounded.MyLocation, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(if (home == null) "Задать" else "Обновить") }
                         if (home != null) {
+                            IconButton(onClick = { editHome = true }) { Icon(Icons.Rounded.Edit, null) }
                             IconButton(onClick = { GateStorage.clearHome(ctx); home = null; restartService() }) { Icon(Icons.Rounded.DeleteOutline, null, tint = MaterialTheme.colorScheme.error) }
                         }
                     }
@@ -180,4 +182,5 @@ fun GateApp() {
     }
     if (showAdd) AddDialog(curLoc, null, { showAdd = false }) { ng -> gates = gates + ng; GateStorage.saveGates(ctx, gates); showAdd = false; restartService() }
     editGate?.let { eg -> AddDialog(curLoc, eg, { editGate = null }) { ug -> gates = gates.map { if (it.id == ug.id) ug else it }; GateStorage.saveGates(ctx, gates); editGate = null; restartService() } }
+    if (editHome && home != null) { HomeEditDialog(home, { editHome = false }) { h -> GateStorage.saveHome(ctx, h); home = GateStorage.getHome(ctx); editHome = false; restartService() } }
 }
