@@ -259,8 +259,7 @@ class LocationService : Service() {
             .build()
         val req = GeofencingRequest.Builder()
             .setInitialTrigger(
-                if (initialTrigger) GeofencingRequest.INITIAL_TRIGGER_ENTER
-                else GeofencingRequest.INITIAL_TRIGGER_NONE
+                if (initialTrigger) GeofencingRequest.INITIAL_TRIGGER_ENTER else 0
             )
             .addGeofence(fence)
             .build()
