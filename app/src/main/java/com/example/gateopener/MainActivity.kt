@@ -6,7 +6,6 @@ import android.content.Intent
 import android.location.Location
 import android.net.Uri
 import android.os.*
-import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -68,9 +67,8 @@ fun GateApp() {
         val c1 = ContextCompat.checkSelfPermission(ctx, Manifest.permission.CALL_PHONE) == 0
         val c2 = ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_FINE_LOCATION) == 0
         val c3 = Build.VERSION.SDK_INT < 29 || ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_BACKGROUND_LOCATION) == 0
-        val c4 = Settings.canDrawOverlays(ctx)
         val c5 = ctx.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(ctx.packageName)
-        return c1 && c2 && c3 && c4 && c5
+        return c1 && c2 && c3 && c5
     }
     var allOk by remember { mutableStateOf(checkOk()) }
     val bgL = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allOk = checkOk() }
@@ -83,7 +81,6 @@ fun GateApp() {
         if (Build.VERSION.SDK_INT >= 33) b.add(Manifest.permission.POST_NOTIFICATIONS)
         if (b.any { ContextCompat.checkSelfPermission(ctx, it) != 0 }) { baseL.launch(b.toTypedArray()); return }
         if (Build.VERSION.SDK_INT >= 29 && ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_BACKGROUND_LOCATION) != 0) { bgL.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION); return }
-        if (!Settings.canDrawOverlays(ctx)) { ctx.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${ctx.packageName}"))); return }
         if (!ctx.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(ctx.packageName)) { ctx.startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${ctx.packageName}"))); return }
         allOk = true
     }
