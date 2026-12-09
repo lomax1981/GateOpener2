@@ -25,13 +25,16 @@ import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
 
 /**
- * Energy-saving service (v1.1):
+ * Energy-saving service (v1.2):
  *  - Gate zones are detected by geofencing (radius + 30 m buffer);
  *    between events the GPS chip is not held.
  *  - If a "home" point is set: while inside the home zone, the GPS is turned off entirely
  *    (gate geofences are removed, polling is stopped) — nighttime consumption ~0.1–0.3%/night.
  *  - Exiting the home zone wakes the service: gate geofences are registered again,
- *    and rare polling (every 2 minutes) is started as a backup.
+ *    and rare polling (every 5 minutes) is started as a backup.
+ *  - The "at home" state is persisted: an MIUI process restart while at home
+ *    does NOT trigger a fresh location fix (cached lastLocation only).
+ *  - Home/gate fences use separate PendingIntents (separate geofence sets).
  *  - Geofence events wake the service up and run a single location fix.
  *  - All original functionality is preserved: auto-calls, delays, 40 s anti-duplication,
  *    exit hysteresis (radius + 15 m).
@@ -48,6 +51,7 @@ class LocationService : Service() {
     private val pendingCalls = mutableMapOf<String, Runnable>()
 
     private var inHome = false
+    private var lastHomeExitAt = 0L
     private var homeFenceRegistered = false
     private var gatesFenceRegistered = false
     private var polling = false
@@ -58,12 +62,13 @@ class LocationService : Service() {
             fusedClient.getCurrentLocation(Priority.PRIORITY_BALANCED_POWER_ACCURACY, null)
                 .addOnSuccessListener { l -> l?.let { onLocation(it) } }
                 .addOnFailureListener { }
-            handler.postDelayed(this, 120000L)
+            handler.postDelayed(this, 300000L)
         }
     }
 
     override fun onCreate() {
         super.onCreate()
+        inHome = GateStorage.getHomeState(this)
         fusedClient = LocationServices.getFusedLocationProviderClient(this)
         geofencingClient = LocationServices.getGeofencingClient(this)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -83,20 +88,57 @@ class LocationService : Service() {
         }
         when (intent?.action) {
             null, "init" -> fullInit()
-            "geofence_event" -> syncNow()
+            "geofence_event" -> onGeofenceEvent(intent.getStringArrayListExtra("ids") ?: emptyList())
         }
         return START_STICKY
     }
 
-    /** Full initialization when the service is started from the app. */
+    /** Full initialization when the service is started (including MIUI restarts). */
     private fun fullInit() {
-        if (GateStorage.getHome(this) != null && !homeFenceRegistered) registerHomeFence()
+        if (GateStorage.getHome(this) != null && !homeFenceRegistered) registerHomeFence(initialTrigger = !inHome)
+        if (inHome) verifyHomeFromCache() else syncNow()
+    }
+
+    /**
+     * Restart while persisted "at home": check the FREE cached location only.
+     * No fresh GPS fix — repeated fixes on every MIUI restart were the main drain.
+     */
+    private fun verifyHomeFromCache() {
+        fusedClient.lastLocation.addOnSuccessListener { l ->
+            val h = GateStorage.getHome(this) ?: return@addOnSuccessListener
+            if (l == null || System.currentTimeMillis() - l.time > 600000L) {
+                syncNow()
+                return@addOnSuccessListener
+            }
+            val dh = l.distanceTo(Location("").apply { latitude = h.lat; longitude = h.lon })
+            if (dh > h.radiusMeters) exitHome()
+        }
+    }
+
+    /**
+     * A geofence event carrying the triggering IDs. A home EXIT is trusted
+     * immediately — the old hysteresis left the app blind after the first
+     * boundary crossing and it only recovered on a process restart.
+     */
+    private fun onGeofenceEvent(ids: List<String>) {
+        if (ids.contains("home") && inHome) exitHome()
         syncNow()
     }
 
-    /** A single location fix that synchronizes the home zone, gate zones, and polling. */
+    /** A single location resolution: cached lastLocation when fresh, a fix only when stale. */
     @SuppressLint("MissingPermission")
     private fun syncNow() {
+        fusedClient.lastLocation.addOnSuccessListener { cached ->
+            if (cached != null && System.currentTimeMillis() - cached.time < 600000L) {
+                onLocation(cached)
+            } else {
+                freshFix()
+            }
+        }.addOnFailureListener { freshFix() }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun freshFix() {
         fusedClient.getCurrentLocation(Priority.PRIORITY_BALANCED_POWER_ACCURACY, null)
             .addOnSuccessListener { l -> l?.let { onLocation(it) } }
             .addOnFailureListener { }
@@ -106,7 +148,7 @@ class LocationService : Service() {
     private fun onLocation(loc: Location) {
         GateStorage.getHome(this)?.let { h ->
             val dh = loc.distanceTo(Location("").apply { latitude = h.lat; longitude = h.lon })
-            if (!inHome && dh <= h.radiusMeters) enterHome()
+            if (!inHome && dh <= h.radiusMeters && System.currentTimeMillis() - lastHomeExitAt > 120000L) enterHome()
             else if (inHome && dh > h.radiusMeters + 20f) exitHome()
         }
         if (!inHome) {
@@ -120,6 +162,7 @@ class LocationService : Service() {
     /** Entering the home zone: GPS off, gate geofences removed. */
     private fun enterHome() {
         inHome = true
+        GateStorage.setHomeState(this, true)
         cancelPendingCalls()
         enteredZoneTime.clear()
         triggeredInVisit.clear()
@@ -132,6 +175,8 @@ class LocationService : Service() {
     /** Exiting the home zone: re-register gate geofences, start polling. */
     private fun exitHome() {
         inHome = false
+        lastHomeExitAt = System.currentTimeMillis()
+        GateStorage.setHomeState(this, false)
         registerGateFences()
         startPolling()
         getSystemService(NotificationManager::class.java)
@@ -194,12 +239,17 @@ class LocationService : Service() {
 
     // ---------- Geofencing ----------
 
-    private fun geofencePi(): PendingIntent = PendingIntent.getBroadcast(
+    /** Separate PendingIntents: home and gate fences are separate geofence sets in Play Services. */
+    private fun homePi(): PendingIntent = PendingIntent.getBroadcast(
+        this, 1, Intent(this, GeofenceTransitionsReceiver::class.java), PendingIntent.FLAG_IMMUTABLE
+    )
+
+    private fun gatesPi(): PendingIntent = PendingIntent.getBroadcast(
         this, 0, Intent(this, GeofenceTransitionsReceiver::class.java), PendingIntent.FLAG_IMMUTABLE
     )
 
     @SuppressLint("MissingPermission")
-    private fun registerHomeFence() {
+    private fun registerHomeFence(initialTrigger: Boolean = true) {
         val h = GateStorage.getHome(this) ?: return
         val fence = Geofence.Builder()
             .setRequestId("home")
@@ -208,10 +258,13 @@ class LocationService : Service() {
             .setTransitionTypes(Geofence.GEOFENCE_TRANSITION_ENTER or Geofence.GEOFENCE_TRANSITION_EXIT)
             .build()
         val req = GeofencingRequest.Builder()
-            .setInitialTrigger(GeofencingRequest.INITIAL_TRIGGER_ENTER)
+            .setInitialTrigger(
+                if (initialTrigger) GeofencingRequest.INITIAL_TRIGGER_ENTER
+                else GeofencingRequest.INITIAL_TRIGGER_NONE
+            )
             .addGeofence(fence)
             .build()
-        geofencingClient.addGeofences(req, geofencePi())
+        geofencingClient.addGeofences(req, homePi())
             .addOnSuccessListener { homeFenceRegistered = true }
             .addOnFailureListener { homeFenceRegistered = true }
     }
@@ -233,7 +286,7 @@ class LocationService : Service() {
             )
         }
         val request = req.build()
-        geofencingClient.addGeofences(request, geofencePi())
+        geofencingClient.addGeofences(request, gatesPi())
             .addOnSuccessListener { gatesFenceRegistered = true }
             .addOnFailureListener { gatesFenceRegistered = true }
     }
@@ -249,7 +302,7 @@ class LocationService : Service() {
     private fun startPolling() {
         if (polling) return
         polling = true
-        handler.postDelayed(pollRunnable, 120000L)
+        handler.postDelayed(pollRunnable, 300000L)
     }
 
     private fun stopPolling() {
