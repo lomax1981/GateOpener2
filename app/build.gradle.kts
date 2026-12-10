@@ -8,14 +8,31 @@ android {
     compileSdk = 34
 
     defaultConfig {
-        applicationId = "com.example.gateopener"
+        applicationId = "com.example.gateopener2"
         minSdk = 26
         targetSdk = 34
         versionCode = 1
         versionName = "1.0"
     }
 
+    signingConfigs {
+        val ksPath = System.getenv("KEYSTORE_FILE")
+        if (!ksPath.isNullOrEmpty()) {
+            create("stable") {
+                storeFile = file(ksPath)
+                storePassword = System.getenv("KEYSTORE_PW")
+                keyAlias = System.getenv("KEY_ALIAS")
+                keyPassword = System.getenv("KEYSTORE_PW")
+            }
+        }
+    }
+
     buildTypes {
+        getByName("debug") {
+            if (!System.getenv("KEYSTORE_FILE").isNullOrEmpty()) {
+                signingConfig = signingConfigs.getByName("stable")
+            }
+        }
         release {
             isMinifyEnabled = false
         }
