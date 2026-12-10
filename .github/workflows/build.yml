@@ -17,13 +17,14 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.5'
-      - name: Cache debug keystore (stable APK signature across builds)
-        uses: actions/cache@v4
-        with:
-          path: /home/runner/.android/debug.keystore
-          key: gateopener-debug-keystore-v2
-          restore-keys: |
-            gateopener-debug-keystore-
+      - name: Setup stable signing key
+        run: |
+          if [ -n "${{ secrets.KS_B64 }}" ]; then
+            echo "${{ secrets.KS_B64 }}" | base64 -d > "$GITHUB_WORKSPACE/stable.p12"
+            echo "KEYSTORE_FILE=$GITHUB_WORKSPACE/stable.p12" >> "$GITHUB_ENV"
+            echo "KEYSTORE_PW=${{ secrets.KS_PW }}" >> "$GITHUB_ENV"
+            echo "KEY_ALIAS=${{ secrets.KS_ALIAS }}" >> "$GITHUB_ENV"
+          fi
       - name: Build APK
         run: |
           SETTINGS_FILE=$(find . -name "settings.gradle.kts" | head -n 1)
@@ -36,6 +37,7 @@ jobs:
           <manifest xmlns:android="{ns}">
               <uses-permission android:name="android.permission.CALL_PHONE" />
               <uses-permission android:name="android.permission.WAKE_LOCK" />
+              <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
               <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
               <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
               <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
@@ -43,7 +45,7 @@ jobs:
               <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
               <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
               <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-              <application android:allowBackup="true" android:label="Шлагбаум" android:supportsRtl="true" android:theme="@android:style/Theme.Material.Light.NoActionBar">
+              <application android:allowBackup="true" android:label="Шлагбаум 2" android:supportsRtl="true" android:theme="@android:style/Theme.Material.Light.NoActionBar">
                   <activity android:name=".MainActivity" android:exported="true">
                       <intent-filter>
                           <action android:name="android.intent.action.MAIN" />
@@ -58,12 +60,6 @@ jobs:
           '
           gradle assembleDebug
           cp "$(find . -name "app-debug.apk" | head -n 1)" "$GITHUB_WORKSPACE/GateOpener.apk"
-      - name: Diagnostic (debug keystore location)
-        if: always()
-        run: |
-          echo "HOME=$HOME"
-          ls -la "$HOME/.android/" 2>/dev/null || echo "no ~/.android dir"
-          find "$HOME" -maxdepth 4 -name "*.keystore" 2>/dev/null || true
       - name: Upload Artifact
         uses: actions/upload-artifact@v4
         with:
