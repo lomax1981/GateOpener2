@@ -89,7 +89,7 @@ class LocationService : Service() {
         }
         when (intent?.action) {
             null, "init" -> fullInit()
-            "geofence_event" -> onGeofenceEvent(intent.getStringArrayListExtra("ids") ?: emptyList())
+            "geofence_event" -> onGeofenceEvent(intent.getStringArrayListExtra("ids") ?: emptyList(), intent.getBooleanExtra("exit", false))
         }
         return START_STICKY
     }
@@ -121,9 +121,20 @@ class LocationService : Service() {
      * immediately — the old hysteresis left the app blind after the first
      * boundary crossing and it only recovered on a process restart.
      */
-    private fun onGeofenceEvent(ids: List<String>) {
-        if (ids.contains("home") && inHome) exitHome()
-        syncNow()
+    private fun onGeofenceEvent(ids: List<String>, isExit: Boolean) {
+        if (ids.contains("home") && inHome && isExit) exitHome()
+        if (isExit) {
+            // A gate EXIT means the visit is over — reset the latch deterministically,
+            // without waiting for a location fix that may come from a stale cache.
+            for (id in ids) if (id != "home" && enteredZoneTime.containsKey(id)) {
+                cancelCall(id)
+                enteredZoneTime.remove(id)
+                triggeredInVisit.remove(id)
+            }
+        }
+        // One fresh fix per geofence event: the cached location may predate the
+        // transition and would make the arrival invisible (the old syncNow bug).
+        freshFix()
     }
 
     /** A single location resolution: cached lastLocation when fresh, a fix only when stale. */
