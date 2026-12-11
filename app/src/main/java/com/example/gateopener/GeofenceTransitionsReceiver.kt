@@ -4,6 +4,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import com.google.android.gms.location.Geofence
 import com.google.android.gms.location.GeofencingEvent
 
 /**
@@ -20,6 +21,7 @@ class GeofenceTransitionsReceiver : BroadcastReceiver() {
         val i = Intent(context, LocationService::class.java)
             .setAction("geofence_event")
             .putExtra("ids", ids)
+            .putExtra("exit", event.geofenceTransition == Geofence.GEOFENCE_TRANSITION_EXIT)
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 context.startForegroundService(i)
